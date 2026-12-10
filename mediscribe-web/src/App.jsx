@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import Navbar from './components/layout/Navbar';
 import Footer from './components/layout/Footer';
@@ -83,6 +83,9 @@ const NotFound = () => {
 };
 
 const App = () => {
+  const token = useAppStore((state) => state.token);
+  const loadCart = useAppStore((state) => state.loadCart);
+  useEffect(() => { if (token) loadCart(); }, [token, loadCart]);
   return (
     <AppLayout>
       <Routes>

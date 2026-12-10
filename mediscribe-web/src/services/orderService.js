@@ -2,7 +2,7 @@ import apiClient from './apiClient';
 
 export const orderService = {
   fetchOrders: async () => {
-    const { data } = await apiClient.get('/orders');
+    const { data } = await apiClient.get('/orders/mine?orderType=pharmacy');
     return data.orders || [];
   },
 
@@ -12,7 +12,7 @@ export const orderService = {
   },
 
   getOrderById: async (id) => {
-    const { data } = await apiClient.get(`/orders/${id}`);
+    const { data } = await apiClient.get(`/orders/${id}/tracking`);
     return data.order;
   },
 };

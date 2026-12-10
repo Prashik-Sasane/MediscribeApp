@@ -1,6 +1,18 @@
 import apiClient from './apiClient';
 
 export const paymentService = {
+  createRazorpayOrder: async ({ items, address, prescriptionIds }) => {
+    const { data } = await apiClient.post('/payment/razorpay/order', { items, address, prescriptionIds });
+    return data;
+  },
+  verifyRazorpayPayment: async (payload) => {
+    const { data } = await apiClient.post('/payment/razorpay/verify', payload);
+    return data;
+  },
+  reportRazorpayFailure: async (orderId, paymentId) => {
+    const { data } = await apiClient.post('/payment/razorpay/failure', { orderId, paymentId });
+    return data;
+  },
   createStripePayment: async ({ amount, orderType, orderId }) => {
     const { data } = await apiClient.post('/payment/create-order', {
       amount,

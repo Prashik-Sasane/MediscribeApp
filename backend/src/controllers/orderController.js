@@ -1,21 +1,36 @@
 const Order = require("../models/Order");
+const Medicine = require("../models/Medicine");
 
 // POST /api/orders  (patient)
 async function placeOrder(req, res) {
-  const { items, total, address, orderType = "pharmacy", paymentMethod = "razorpay" } = req.body;
-  
-  if (!items || !Array.isArray(items) || items.length === 0 || !total) {
-    return res.status(400).json({ message: "items and total are required" });
+  const { items, address, orderType = "pharmacy" } = req.body;
+  if (orderType !== "pharmacy" || !Array.isArray(items) || items.length === 0 || items.length > 50) {
+    return res.status(400).json({ message: "A pharmacy order must contain at least one item" });
   }
 
   try {
+    const quantities = new Map();
+    for (const item of items) {
+      const id = String(item.productId || "");
+      const qty = Number(item.qty ?? item.quantity);
+      if (!/^[a-f\d]{24}$/i.test(id) || !Number.isInteger(qty) || qty < 1 || qty > 100) return res.status(400).json({ message: "Invalid product or quantity" });
+      quantities.set(id, (quantities.get(id) || 0) + qty);
+    }
+    const products = await Medicine.find({ _id: { $in: [...quantities.keys()] } });
+    if (products.length !== quantities.size) return res.status(400).json({ message: "One or more products are unavailable" });
+    for (const product of products) {
+      const qty = quantities.get(product._id.toString());
+      if (qty > product.stock) return res.status(409).json({ message: `${product.name} has only ${product.stock} available` });
+      if (product.requiresPrescription) return res.status(400).json({ message: "Prescription medicines must use the prescription reviewed checkout" });
+    }
+    const serverItems = products.map((product) => ({ productId: product._id.toString(), name: product.name, qty: quantities.get(product._id.toString()), price: product.price }));
+    const subtotal = serverItems.reduce((sum, item) => sum + item.price * item.qty, 0);
     const order = await Order.create({
       patientId: req.userId,
       orderType,
-      items,
-      total,
-      paymentMethod,
-      address: address || {},
+      items: serverItems,
+      subtotal, total: subtotal, paymentMethod: "stripe", paymentStatus: "pending",
+      address: typeof address === "string" ? { fullAddress: address } : (address || {}),
     });
 
     return res.status(201).json({ 

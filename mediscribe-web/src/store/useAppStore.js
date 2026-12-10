@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { authService } from '../services/authService';
 import { appointmentService } from '../services/appointmentService';
+import { cartService } from '../services/cartService';
 
 export const useAppStore = create(
   persist(
@@ -11,6 +12,9 @@ export const useAppStore = create(
       appointments: [],
       doctorAppointments: [],
       cart: {},
+      cartTotals: { subtotal: 0, deliveryFee: 0, tax: 0, total: 0 },
+      cartReady: false,
+      cartError: null,
       bookedLabTests: [],
       lastPrescriptionText: '',
       authLoading: false,
@@ -216,21 +220,18 @@ export const useAppStore = create(
       addToCart: (product) => {
         const { cart } = get();
         const existing = cart[product.id];
-        if (existing) {
-          set({
-            cart: {
-              ...cart,
-              [product.id]: { ...existing, quantity: existing.quantity + 1 },
-            },
-          });
-        } else {
-          set({
-            cart: {
-              ...cart,
-              [product.id]: { product, quantity: 1 },
-            },
-          });
+        const quantity = (existing?.quantity || 0) + 1;
+        if (product.stock != null && quantity > product.stock) {
+          set({ cartError: `Only ${product.stock} available for ${product.name}.` });
+          return Promise.resolve(false);
         }
+        const nextCart = { ...cart, [product.id]: { product: existing?.product || product, quantity } };
+        set({ cart: nextCart, cartError: null });
+        if (!get().token || !/^[a-f\d]{24}$/i.test(product.id)) return Promise.resolve(true);
+        return cartService.setQuantity(product.id, quantity).then((savedCart) => { set({ cart: savedCart.entries, cartTotals: savedCart.totals }); return true; }).catch((error) => {
+          set({ cart, cartError: error.response?.data?.message || 'Could not save this item to your cart.' });
+          return false;
+        });
       },
 
       removeFromCart: (productId) => {
@@ -238,12 +239,17 @@ export const useAppStore = create(
         const newCart = { ...cart };
         delete newCart[productId];
         set({ cart: newCart });
+        if (get().token && /^[a-f\d]{24}$/i.test(productId)) cartService.remove(productId).then((savedCart) => set({ cart: savedCart.entries, cartTotals: savedCart.totals })).catch((error) => { set({ cartError: error.response?.data?.message || 'Could not remove this item.' }); get().loadCart(); });
       },
 
       updateQuantity: (productId, quantity) => {
         const { cart } = get();
         const entry = cart[productId];
         if (!entry) return;
+        if (quantity > (entry.product.stock ?? Infinity)) {
+          set({ cartError: `Only ${entry.product.stock} available for ${entry.product.name}.` });
+          return;
+        }
         const newCart = { ...cart };
         if (quantity <= 0) {
           delete newCart[productId];
@@ -251,10 +257,25 @@ export const useAppStore = create(
           newCart[productId] = { ...entry, quantity };
         }
         set({ cart: newCart });
+        if (get().token && /^[a-f\d]{24}$/i.test(productId)) {
+          const request = quantity <= 0 ? cartService.remove(productId) : cartService.setQuantity(productId, quantity);
+          request.then((savedCart) => set({ cart: savedCart.entries, cartTotals: savedCart.totals, cartError: null })).catch((error) => { set({ cartError: error.response?.data?.message || 'Could not update your cart.' }); get().loadCart(); });
+        }
       },
 
       clearCart: () => {
-        set({ cart: {} });
+        set({ cart: {}, cartTotals: { subtotal: 0, deliveryFee: 0, tax: 0, total: 0 } });
+        if (get().token) cartService.clear().catch((error) => set({ cartError: error.response?.data?.message || 'Cart could not be synced.' }));
+      },
+
+      loadCart: async () => {
+        if (!get().token) { set({ cart: {}, cartTotals: { subtotal: 0, deliveryFee: 0, tax: 0, total: 0 }, cartReady: true }); return; }
+        try {
+          const cart = await cartService.fetchCart();
+          set({ cart: cart.entries, cartTotals: cart.totals, cartReady: true, cartError: null });
+        } catch (error) {
+          set({ cartReady: true, cartError: error.response?.data?.message || 'Could not load your saved cart.' });
+        }
       },
 
       bookLabTest: (test) => {

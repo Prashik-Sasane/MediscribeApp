@@ -22,6 +22,8 @@ const trackingHistorySchema = new mongoose.Schema(
 const addressSchema = new mongoose.Schema(
   {
     label: { type: String, default: "" },
+    fullName: { type: String, default: "" },
+    email: { type: String, default: "" },
     fullAddress: { type: String, default: "" },
     lat: { type: Number },
     lng: { type: Number },
@@ -41,6 +43,10 @@ const orderSchema = new mongoose.Schema(
     },
     items:     { type: [orderItemSchema], required: true },
     total:     { type: Number, required: true },
+    subtotal:  { type: Number, default: 0 },
+    deliveryFee: { type: Number, default: 0 },
+    tax: { type: Number, default: 0 },
+    prescriptionIds: [{ type: mongoose.Schema.Types.ObjectId, ref: "PrescriptionUpload" }],
     status: {
       type: String,
       enum: ["pending", "confirmed", "packed", "dispatched", "delivered", "cancelled"],
@@ -53,11 +59,12 @@ const orderSchema = new mongoose.Schema(
     },
     paymentStatus: { 
       type: String, 
-      enum: ["pending", "paid", "failed"], 
+      enum: ["pending", "processing", "paid", "failed"],
       default: "pending" 
     },
     razorpayOrderId: { type: String },
     razorpayPaymentId: { type: String },
+    razorpaySignature: { type: String },
     stripePaymentIntentId: { type: String },
     address: { type: addressSchema, default: {} },
     trackingHistory: { type: [trackingHistorySchema], default: [] },

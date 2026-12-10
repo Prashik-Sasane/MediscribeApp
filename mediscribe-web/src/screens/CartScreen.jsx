@@ -17,6 +17,7 @@ import Card from '../components/common/Card';
 import Button from '../components/common/Button';
 import Badge from '../components/common/Badge';
 import useAppStore from '../store/useAppStore';
+import ProductImage from '../components/common/ProductImage';
 
 const CartScreen = () => {
   const navigate = useNavigate();
@@ -28,20 +29,16 @@ const CartScreen = () => {
     removeFromCart,
     clearCart,
     currentUser,
+    cartTotals,
+    cartReady,
+    cartError,
   } = useAppStore();
 
-  const deliveryFee = cartSubtotal >= 999 ? 0 : 49;
-  const savings = cartEntries.reduce(
-    (sum, entry) =>
-      sum + ((entry.product.originalPrice || entry.product.price) - entry.product.price) * entry.quantity,
-    0
-  );
-  const tax = Math.round(cartSubtotal * 0.05);
-  const total = cartSubtotal + deliveryFee + tax;
+  const deliveryFee = cartTotals?.deliveryFee || 0;
+  const tax = cartTotals?.tax || 0;
+  const finalTotal = cartTotals?.total ?? cartSubtotal;
 
-  const promoCode = 'MEDI30';
-  const discount = Math.round(cartSubtotal * 0.05);
-  const finalTotal = total - discount;
+  if (!cartReady && cartCount === 0) return <div className="max-w-7xl mx-auto px-4 py-16 text-center">Loading your saved cart…</div>;
 
   if (cartCount === 0) {
     return (
@@ -99,6 +96,7 @@ const CartScreen = () => {
           </div>
 
           {/* Benefits Bar */}
+          {cartError && <p role="alert" className="rounded-lg bg-red-50 text-red-700 px-4 py-3">{cartError}</p>}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="flex items-center gap-3 p-4 rounded-xl bg-green-50 dark:bg-green-900/10 border border-green-200 dark:border-green-800/30">
               <div className="w-10 h-10 rounded-xl bg-green-100 dark:bg-green-900/30 flex items-center justify-center flex-shrink-0">
@@ -106,10 +104,10 @@ const CartScreen = () => {
               </div>
               <div>
                 <p className="text-xs font-semibold text-green-700 dark:text-green-400">
-                  {cartSubtotal >= 999 ? 'FREE Delivery' : 'Free on orders above ₹999'}
+                  {deliveryFee === 0 ? 'Delivery' : 'Delivery fee'}
                 </p>
                 <p className="text-xs text-green-600/80 dark:text-green-400/70">
-                  {cartSubtotal >= 999 ? 'Your order qualifies' : `Add ₹${999 - cartSubtotal} more`}
+                  {deliveryFee === 0 ? 'No delivery fee' : `₹${deliveryFee}`}
                 </p>
               </div>
             </div>
@@ -127,8 +125,8 @@ const CartScreen = () => {
                 <Tag className="w-5 h-5 text-purple-600 dark:text-purple-400" />
               </div>
               <div>
-                <p className="text-xs font-semibold text-purple-700 dark:text-purple-400">Best Prices</p>
-                <p className="text-xs text-purple-600/80 dark:text-purple-400/70">You're saving ₹{savings}</p>
+                  <p className="text-xs font-semibold text-purple-700 dark:text-purple-400">Stock checked</p>
+                  <p className="text-xs text-purple-600/80 dark:text-purple-400/70">Availability verified at checkout</p>
               </div>
             </div>
           </div>
@@ -139,11 +137,7 @@ const CartScreen = () => {
               <Card key={entry.product.id} className="p-4 md:p-5">
                 <div className="flex flex-col sm:flex-row gap-4">
                   <div className="w-full sm:w-28 h-28 rounded-xl overflow-hidden bg-gray-50 dark:bg-surface-dark/50 flex-shrink-0">
-                    <img
-                      src={entry.product.image || 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=200&h=200&fit=crop'}
-                      alt={entry.product.name}
-                      className="w-full h-full object-cover"
-                    />
+                    <ProductImage src={entry.product.image || entry.product.imageUrl} fallbackSrc={entry.product.fallbackImageUrl} alt={entry.product.name} className="w-full h-full object-contain bg-white" />
                   </div>
 
                   <div className="flex-1 flex flex-col sm:flex-row sm:items-center gap-4">
@@ -151,9 +145,7 @@ const CartScreen = () => {
                       <h3 className="font-bold text-text-primary dark:text-text-dark-primary mb-1 line-clamp-1">
                         {entry.product.name}
                       </h3>
-                      <p className="text-sm text-text-secondary dark:text-text-dark-secondary mb-2 line-clamp-1">
-                        {entry.product.description}
-                      </p>
+                      {entry.product.requiresPrescription && <p className="text-xs text-amber-700 mb-2">Prescription required before payment</p>}
                       {entry.product.packSize && (
                         <p className="text-xs text-text-secondary/70 dark:text-text-dark-secondary/70 mb-2">
                           Pack: {entry.product.packSize}
@@ -178,7 +170,7 @@ const CartScreen = () => {
 
                     <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-4">
                       <div className="flex items-center gap-2 bg-gray-100 dark:bg-surface-dark rounded-xl p-1.5">
-                        <button
+                          <button disabled={entry.quantity >= entry.product.stock}
                           onClick={() => updateQuantity(entry.product.id, entry.quantity - 1)}
                           className="w-9 h-9 rounded-lg bg-white dark:bg-background-dark flex items-center justify-center hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors"
                         >
@@ -224,7 +216,7 @@ const CartScreen = () => {
             ))}
           </div>
 
-          <div className="flex justify-end">
+              <div className="flex justify-end">
             <Button variant="ghost" onClick={clearCart}>
               <Trash2 className="w-4 h-4 mr-2" />
               Clear Cart
@@ -235,30 +227,6 @@ const CartScreen = () => {
         {/* Order Summary */}
         <div className="lg:w-96 flex-shrink-0">
           <div className="sticky top-24 space-y-5">
-            {/* Promo Code */}
-            <Card className="p-5">
-              <h3 className="font-bold text-text-primary dark:text-text-dark-primary mb-4 flex items-center gap-2">
-                <Tag className="w-5 h-5 text-primary-light" />
-                Apply Promo Code
-              </h3>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  placeholder="Enter code"
-                  defaultValue={promoCode}
-                  readOnly
-                  className="flex-1 px-4 py-2.5 bg-gray-50 dark:bg-surface-dark border border-border dark:border-border-dark rounded-xl font-mono font-semibold text-primary-light uppercase"
-                />
-                <Button variant="secondary" disabled>
-                  Applied
-                </Button>
-              </div>
-              <p className="text-xs text-green-600 dark:text-green-400 mt-2 flex items-center gap-1">
-                <Shield className="w-3.5 h-3.5" />
-                MEDI30 applied - 5% off up to ₹500
-              </p>
-            </Card>
-
             {/* Price Summary */}
             <Card className="p-5">
               <h3 className="font-bold text-lg text-text-primary dark:text-text-dark-primary mb-5 flex items-center gap-2">
@@ -277,7 +245,7 @@ const CartScreen = () => {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-text-secondary dark:text-text-dark-secondary">
-                    Packing & Delivery Fee
+                    Delivery Fee
                   </span>
                   <span className={`font-medium ${deliveryFee === 0 ? 'text-green-600 dark:text-green-400' : 'text-text-primary dark:text-text-dark-primary'}`}>
                     {deliveryFee === 0 ? 'FREE' : `₹${deliveryFee}`}
@@ -285,7 +253,7 @@ const CartScreen = () => {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-text-secondary dark:text-text-dark-secondary">
-                    GST (5%)
+                    Tax
                   </span>
                   <span className="font-medium text-text-primary dark:text-text-dark-primary">
                     ₹{tax}
@@ -294,14 +262,6 @@ const CartScreen = () => {
               </div>
 
               <div className="pt-4 border-t border-border dark:border-border-dark space-y-3">
-                <div className="flex justify-between">
-                  <span className="text-text-secondary dark:text-text-dark-secondary">
-                    Total Savings
-                  </span>
-                  <span className="font-semibold text-green-600 dark:text-green-400">
-                    - ₹{savings + discount}
-                  </span>
-                </div>
                 <div className="flex justify-between pt-3 border-t border-border dark:border-border-dark">
                   <span className="font-bold text-lg text-text-primary dark:text-text-dark-primary">
                     Total Amount

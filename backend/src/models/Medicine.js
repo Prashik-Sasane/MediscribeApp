@@ -11,6 +11,7 @@ const medicineSchema = new mongoose.Schema(
     price: { type: Number, required: true },
     mrp: { type: Number, required: true },
     imageUrl: { type: String, required: true },
+    fallbackImageUrl: { type: String, default: "" },
     stock: { type: Number, default: 0 },
     requiresPrescription: { type: Boolean, default: false },
     tags: { type: [String], default: [] },

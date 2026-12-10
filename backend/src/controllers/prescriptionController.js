@@ -1,6 +1,7 @@
 const Prescription = require("../models/Prescription");
 const Appointment = require("../models/Appointment");
 const DoctorAccount = require("../models/DoctorAccount");
+const PrescriptionUpload = require("../models/PrescriptionUpload");
 
 // POST /api/prescriptions  (doctor only)
 async function createPrescription(req, res) {
@@ -68,3 +69,44 @@ function prescPublic(p) {
 }
 
 module.exports = { createPrescription, getMyPrescriptions, getPrescription };
+
+async function uploadPharmacyPrescription(req, res) {
+  if (!req.file) return res.status(400).json({ message: "Choose a prescription file" });
+  const upload = await PrescriptionUpload.create({
+    patientId: req.userId, fileName: req.file.originalname,
+    mimeType: req.file.mimetype, fileData: req.file.buffer,
+  });
+  return res.status(201).json({ prescription: prescriptionUploadPublic(upload) });
+}
+
+async function listPharmacyPrescriptions(req, res) {
+  const records = await PrescriptionUpload.find({ patientId: req.userId }).sort({ createdAt: -1 });
+  return res.json({ prescriptions: records.map(prescriptionUploadPublic) });
+}
+
+async function getPharmacyPrescriptionFile(req, res) {
+  const record = await PrescriptionUpload.findById(req.params.id).select("+fileData");
+  if (!record) return res.status(404).json({ message: "Prescription not found" });
+  if (record.patientId.toString() !== req.userId && !["doctor", "admin"].includes(req.role)) return res.status(403).json({ message: "Forbidden" });
+  res.set("Content-Type", record.mimeType);
+  res.set("Content-Disposition", `inline; filename="${record.fileName.replace(/[\r\n"\\]/g, "_")}"`);
+  return res.send(record.fileData);
+}
+
+async function reviewPharmacyPrescription(req, res) {
+  if (!["doctor", "admin"].includes(req.role)) return res.status(403).json({ message: "Only a clinician or administrator can review prescriptions" });
+  const { status, note = "" } = req.body;
+  if (!["approved", "rejected"].includes(status)) return res.status(400).json({ message: "Review status must be approved or rejected" });
+  const record = await PrescriptionUpload.findByIdAndUpdate(req.params.id, { status, reviewedBy: req.userId, reviewNote: String(note).slice(0, 500) }, { new: true });
+  if (!record) return res.status(404).json({ message: "Prescription not found" });
+  return res.json({ prescription: prescriptionUploadPublic(record) });
+}
+
+function prescriptionUploadPublic(p) {
+  return { id: p._id.toString(), fileName: p.fileName, status: p.status, reviewNote: p.reviewNote, createdAt: p.createdAt };
+}
+
+module.exports.uploadPharmacyPrescription = uploadPharmacyPrescription;
+module.exports.listPharmacyPrescriptions = listPharmacyPrescriptions;
+module.exports.getPharmacyPrescriptionFile = getPharmacyPrescriptionFile;
+module.exports.reviewPharmacyPrescription = reviewPharmacyPrescription;

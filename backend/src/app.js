@@ -11,6 +11,7 @@ const prescriptionRoutes = require("./routes/prescriptionRoutes");
 const orderRoutes        = require("./routes/orderRoutes");
 const searchRoutes       = require("./routes/searchRoutes");
 const paymentRoutes      = require("./routes/paymentRoutes");
+const cartRoutes         = require("./routes/cartRoutes");
 const geminiRoutes       = require("./routes/geminiRoutes");
 
 const app = express();
@@ -51,6 +52,7 @@ app.get("/", (_req, res) => {
       "/api/prescriptions",
       "/api/prescriptions/mine",
       "/api/orders",
+      "/api/cart",
       "/api/orders/mine",
       "/api/orders/:id/tracking",
       "/api/orders/:id/cancel",
@@ -77,6 +79,7 @@ app.use("/api/location",      locationRoutes);
 app.use("/api/chat",          chatRoutes);
 app.use("/api/prescriptions", prescriptionRoutes);
 app.use("/api/orders",        orderRoutes);
+app.use("/api/cart",           cartRoutes);
 app.use("/api/products",      productRoutes);
 app.use("/api/labs",          labRoutes);
 app.use("/api/search",        searchRoutes);
@@ -85,7 +88,8 @@ app.use("/api/gemini",        geminiRoutes);
 
 app.use((err, _req, res, _next) => {
   console.error(err);
-  res.status(500).json({ message: "Internal server error" });
+  const status = err.name === "MulterError" || err.message?.startsWith("Prescription must be") ? 400 : 500;
+  res.status(status).json({ message: status === 400 ? err.message : "Internal server error" });
 });
 
 module.exports = app;
