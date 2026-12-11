@@ -263,7 +263,55 @@ async function createStripePharmacyOrder(req, res) {
   }
 }
 
-module.exports = { createPaymentOrder, verifyPayment, paymentWebhook, createRazorpayPharmacyOrder, verifyRazorpayPharmacyPayment, failRazorpayPharmacyPayment, createStripePharmacyOrder };
+async function createDummyPharmacyOrder(req, res) {
+  const { items, address, prescriptionIds = [] } = req.body;
+  if (!Array.isArray(items) || !items.length) return res.status(400).json({ message: "Add at least one product to the cart" });
+  if (!address?.fullName?.trim() || !address?.phone?.trim() || !address?.fullAddress?.trim()) return res.status(400).json({ message: "Name, phone, and delivery address are required" });
+
+  try {
+    const quantities = new Map();
+    for (const item of items) {
+      const id = String(item.productId || "");
+      const quantity = Number(item.quantity);
+      if (!/^[a-f\d]{24}$/i.test(id) || !Number.isInteger(quantity) || quantity < 1) return res.status(400).json({ message: "Invalid product or quantity" });
+      quantities.set(id, (quantities.get(id) || 0) + quantity);
+    }
+    const products = await Medicine.find({ _id: { $in: [...quantities.keys()] } });
+    if (products.length !== quantities.size) return res.status(400).json({ message: "One or more products are no longer available" });
+    
+    // Check stock
+    for (const product of products) {
+      const quantity = quantities.get(product._id.toString());
+      if (quantity > product.stock) return res.status(409).json({ message: `${product.name} has only ${product.stock} available` });
+    }
+
+    const subtotal = products.reduce((sum, product) => sum + product.price * quantities.get(product._id.toString()), 0);
+    const totals = pharmacyTotals(subtotal);
+
+    // Create order marked as PAID immediately for dummy flow
+    const order = await Order.create({
+      patientId: req.userId, orderType: "pharmacy",
+      items: products.map((product) => ({ productId: product._id.toString(), name: product.name, qty: quantities.get(product._id.toString()), price: product.price })),
+      ...totals, total: totals.total, paymentMethod: "dummy", paymentStatus: "paid", status: "confirmed",
+      address: { label: "Delivery", fullName: String(address.fullName).trim(), email: String(address.email || "").trim(), phone: String(address.phone).trim(), fullAddress: String(address.fullAddress).trim() },
+      prescriptionIds,
+      trackingHistory: [{ status: "Confirmed", note: "Order placed using dummy payment." }]
+    });
+
+    // Decrement stock
+    for (const product of products) {
+      const quantity = quantities.get(product._id.toString());
+      await Medicine.findByIdAndUpdate(product._id, { $inc: { stock: -quantity } });
+    }
+
+    return res.status(201).json({ success: true, orderId: order._id.toString(), totals });
+  } catch (error) {
+    console.error("Dummy pharmacy order failed:", error);
+    return res.status(500).json({ success: false, message: "Could not place order." });
+  }
+}
+
+module.exports = { createPaymentOrder, verifyPayment, paymentWebhook, createRazorpayPharmacyOrder, verifyRazorpayPharmacyPayment, failRazorpayPharmacyPayment, createStripePharmacyOrder, createDummyPharmacyOrder };
 
 function pharmacyTotals(subtotal) {
   const taxRate = Math.max(0, Number(process.env.PHARMACY_TAX_RATE || 0));

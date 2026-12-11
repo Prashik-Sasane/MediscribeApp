@@ -41,9 +41,22 @@ export const useAppStore = create(
           (sum, entry) => sum + (entry.product?.price || 0) * entry.quantity,
           0
         );
-        const nextState = { cart, cartCount: count, cartSubtotal: subtotal, cartEntries: entries };
-        if (totals) nextState.cartTotals = totals;
-        set(nextState);
+        
+        // Use provided totals or calculate simple local totals as fallback
+        const finalTotals = totals || {
+          subtotal: subtotal,
+          deliveryFee: 0,
+          tax: 0,
+          total: subtotal
+        };
+
+        set({ 
+          cart, 
+          cartCount: count, 
+          cartSubtotal: subtotal, 
+          cartEntries: entries,
+          cartTotals: finalTotals
+        });
       },
 
       login: async (email, password) => {

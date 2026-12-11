@@ -1,12 +1,12 @@
-import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, CreditCard, LoaderCircle, Upload, FileText, ShieldCheck } from 'lucide-react';
-import Card from '../components/common/Card';
-import Button from '../components/common/Button';
-import Input from '../components/common/Input';
-import useAppStore from '../store/useAppStore';
-import { paymentService } from '../services/paymentService';
-import { prescriptionService } from '../services/prescriptionService';
+import { useState, useEffect } from '../../utils/useNavigate';
+import { useNavigate } from '../../utils/useNavigate';
+import { ArrowLeft, CheckCircle2, CreditCard, LoaderCircle, Upload, FileText, ShieldCheck } from '../../utils/icons';
+import Card from '../../components/common/Card';
+import Button from '../../components/common/Button';
+import Input from '../../components/common/Input';  
+import useAppStore from '../../store/useAppStore';
+import { paymentService } from '../../services/paymentService';
+import { prescriptionService } from '../../services/prescriptionService';
 
 // Stripe Elements
 import { loadStripe } from '@stripe/stripe-js';
@@ -23,6 +23,7 @@ const PaymentScreen = () => {
   const [processing, setProcessing] = useState(false);
   const [message, setMessage] = useState('');
   const [success, setSuccess] = useState(null);
+  const [paymentMethod, setPaymentMethod] = useState('stripe');
   const requiresPrescription = cartEntries.some((entry) => entry.product.requiresPrescription);
 
   useEffect(() => { prescriptionService.fetchPharmacyMine().then(setPrescriptions).catch(() => setMessage('Could not load prescription records.')); }, []);
@@ -36,6 +37,26 @@ const PaymentScreen = () => {
     finally { setUploading(false); }
   };
 
+  const handleDummyPayment = async () => {
+    try {
+      const result = await paymentService.createDummyPharmacyOrder({
+        items: cartEntries.map(({ product, quantity }) => ({ productId: product.id, quantity })),
+        address,
+        prescriptionIds: selectedPrescriptionIds
+      });
+
+      if (result.success) {
+        clearCart();
+        setSuccess({ orderId: result.orderId, total: result.totals.total });
+      } else {
+        throw new Error(result.message || 'Order failed');
+      }
+    } catch (error) {
+      console.error('Dummy payment error:', error);
+      setMessage(error.response?.data?.message || error.message || 'Could not place order.');
+    }
+  };
+
   const pay = async (event) => {
     event.preventDefault(); setMessage('');
     if (!cartEntries.length) { setMessage('Your cart is empty.'); return; }
@@ -43,6 +64,13 @@ const PaymentScreen = () => {
     if (requiresPrescription && !selectedPrescriptionIds.some((id) => prescriptions.some((p) => p.id === id && p.status === 'approved'))) { setMessage('An approved prescription is required for the prescription medicines in your cart.'); return; }
     
     setProcessing(true);
+
+    if (paymentMethod === 'dummy') {
+      await handleDummyPayment();
+      setProcessing(false);
+      return;
+    }
+
     try {
       // 1. Initialize Order and Stripe Payment Intent on the backend
       const created = await paymentService.createStripePharmacyOrder({ 
@@ -133,12 +161,49 @@ const PaymentScreen = () => {
           <div className="mt-4 space-y-2">{prescriptions.map((item) => <label key={item.id} className="flex items-center gap-3 rounded-lg border border-border p-3"><input type="checkbox" disabled={item.status !== 'approved'} checked={selectedPrescriptionIds.includes(item.id)} onChange={(e) => setSelectedPrescriptionIds(e.target.checked ? [...selectedPrescriptionIds, item.id] : selectedPrescriptionIds.filter((id) => id !== item.id))}/><FileText className="w-4 h-4"/><span className="flex-1 text-sm">{item.fileName}</span><span className="text-xs capitalize">{item.status}</span></label>)}{!prescriptions.length && <p className="text-sm text-text-secondary">No prescription uploaded yet.</p>}</div>
           {approved.length === 0 && <p className="text-xs text-amber-700 mt-3">Review is manual; payment remains blocked until an administrator or clinician approves a document.</p>}
         </Card>}
+        <Card className="p-6">
+          <h2 className="text-xl font-semibold mb-5 flex items-center gap-2">
+            <CreditCard className="w-5 h-5 text-primary" />
+            Payment Method
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div 
+              onClick={() => setPaymentMethod('stripe')}
+              className={`p-4 rounded-xl border-2 cursor-pointer transition-all text-center ${
+                paymentMethod === 'stripe' ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/20'
+              }`}
+            >
+              <CreditCard className={`w-6 h-6 mx-auto mb-2 ${paymentMethod === 'stripe' ? 'text-primary' : 'text-text-secondary'}`} />
+              <p className="text-sm font-medium">Stripe</p>
+              <p className="text-xs text-text-secondary">Secure Payment</p>
+            </div>
+            <div 
+              onClick={() => setPaymentMethod('dummy')}
+              className={`p-4 rounded-xl border-2 cursor-pointer transition-all text-center ${
+                paymentMethod === 'dummy' ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/20'
+              }`}
+            >
+              <ShieldCheck className={`w-6 h-6 mx-auto mb-2 ${paymentMethod === 'dummy' ? 'text-primary' : 'text-text-secondary'}`} />
+              <p className="text-sm font-medium">Dummy</p>
+              <p className="text-xs text-text-secondary">Instant Success</p>
+            </div>
+          </div>
+        </Card>
       </div>
-      <div className="lg:col-span-2"><Card className="p-6 sticky top-24"><h2 className="text-xl font-semibold mb-5">Order summary</h2><div className="space-y-3 max-h-56 overflow-auto mb-5">{cartEntries.map(({ product, quantity }) => <div key={product.id} className="flex justify-between gap-4 text-sm"><span>{product.name} × {quantity}</span><span>₹{product.price * quantity}</span></div>)}</div>
-        <div className="border-t pt-4 space-y-3 text-sm"><div className="flex justify-between"><span>Subtotal</span><span>₹{cartTotals?.subtotal ?? cartEntries.reduce((s, e) => s + e.product.price * e.quantity, 0)}</span></div><div className="flex justify-between"><span>Delivery</span><span>₹{cartTotals?.deliveryFee || 0}</span></div><div className="flex justify-between"><span>Tax (configured by pharmacy)</span><span>₹{cartTotals?.tax || 0}</span></div><div className="flex justify-between border-t pt-3 text-lg font-bold"><span>Total</span><span>₹{cartTotals?.total ?? 0}</span></div></div>
+      <div className="lg:col-span-2"><Card className="p-6 sticky top-24"><h2 className="text-xl font-semibold mb-5">Order summary</h2><div className="space-y-3 max-h-56 overflow-auto mb-5">{cartEntries.map(({ product, quantity }) => <div key={product.id} className="flex justify-between gap-4 text-sm"><span>{product.name} × {quantity}</span><span>₹{(product.price * quantity).toFixed(2)}</span></div>)}</div>
+        <div className="border-t pt-4 space-y-3 text-sm"><div className="flex justify-between"><span>Subtotal</span><span>₹{(cartTotals?.subtotal || cartEntries.reduce((s, e) => s + e.product.price * e.quantity, 0)).toFixed(2)}</span></div><div className="flex justify-between"><span>Delivery</span><span>₹{(cartTotals?.deliveryFee || 0).toFixed(2)}</span></div><div className="flex justify-between"><span>Tax (configured by pharmacy)</span><span>₹{(cartTotals?.tax || 0).toFixed(2)}</span></div><div className="flex justify-between border-t pt-3 text-lg font-bold"><span>Total</span><span>₹{(cartTotals?.total || (cartTotals?.subtotal || cartEntries.reduce((s, e) => s + e.product.price * e.quantity, 0))).toFixed(2)}</span></div></div>
         <p className="text-xs text-text-secondary mt-4">Final amount and stock are revalidated by the server before Stripe is opened.</p>
         {message && <p role="alert" className="text-sm text-red-700 bg-red-50 rounded-lg p-3 mt-4">{message}</p>}
-        <Button type="submit" className="w-full mt-5" size="lg" disabled={processing || !cartEntries.length}>{processing ? <><LoaderCircle className="w-4 h-4 mr-2 animate-spin"/>Opening secure checkout</> : <><ShieldCheck className="w-4 h-4 mr-2"/>Pay with Stripe</>}</Button>
+        <Button type="submit" className="w-full mt-5" size="lg" disabled={processing || !cartEntries.length}>
+          {processing ? (
+            <><LoaderCircle className="w-4 h-4 mr-2 animate-spin"/>Processing...</>
+          ) : (
+            <>
+              {paymentMethod === 'stripe' ? <ShieldCheck className="w-4 h-4 mr-2"/> : <CheckCircle2 className="w-4 h-4 mr-2"/>}
+              {paymentMethod === 'stripe' ? 'Pay with Stripe' : 'Place Order (Dummy)'}
+            </>
+          )}
+        </Button>
       </Card></div>
     </form>
   </div>;

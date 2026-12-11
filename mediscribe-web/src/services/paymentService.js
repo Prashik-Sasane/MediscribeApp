@@ -17,6 +17,10 @@ export const paymentService = {
     const { data } = await apiClient.post('/payment/stripe/pharmacy/order', { items, address, prescriptionIds });
     return data;
   },
+  createDummyPharmacyOrder: async ({ items, address, prescriptionIds }) => {
+    const { data } = await apiClient.post('/payment/dummy/pharmacy/order', { items, address, prescriptionIds });
+    return data;
+  },
   createStripePayment: async ({ amount, orderType, orderId }) => {
     const { data } = await apiClient.post('/payment/create-order', {
       amount,
