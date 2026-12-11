@@ -11,6 +11,7 @@ import {
   CheckCircle,
   AlertCircle,
   Pill,
+  Plus,
   Trash2,
   Sparkles,
   Eye,
@@ -76,7 +77,26 @@ const UploadScreen = () => {
       }
 
       setResult(response);
-      const text = response.text || response.extractedText || response.prescriptionText || '';
+      
+      // Build a readable summary for the "Extracted Text" view
+      let summaryText = '';
+      if (response.doctor && response.doctor !== 'Not mentioned') summaryText += `Doctor: ${response.doctor}\n`;
+      if (response.hospital && response.hospital !== 'Not mentioned') summaryText += `Hospital: ${response.hospital}\n`;
+      if (response.patient && response.patient !== 'Not mentioned') summaryText += `Patient: ${response.patient}\n`;
+      if (response.date && response.date !== 'Not mentioned') summaryText += `Date: ${response.date}\n`;
+      
+      if (response.medicines && response.medicines.length > 0) {
+        summaryText += '\nMedicines:\n';
+        response.medicines.forEach((med, i) => {
+          summaryText += `${i + 1}. ${med.name} - ${med.dosage}\n`;
+          summaryText += `   ${med.frequency} | ${med.instructions || ''}\n`;
+        });
+      }
+      
+      if (response.notes && response.notes !== 'Not mentioned') summaryText += `\nNotes: ${response.notes}`;
+      
+      // If we couldn't build a summary, fallback to the raw text or the response.text
+      const text = summaryText || response.text || response.extractedText || response.prescriptionText || '';
       setExtractedText(text);
       setPrescriptionText(text);
     } catch (err) {
@@ -101,6 +121,25 @@ const UploadScreen = () => {
       }
 
       setResult(response);
+      
+      // Build a readable summary if we got structured results
+      let summaryText = '';
+      if (response.doctor && response.doctor !== 'Not mentioned') summaryText += `Doctor: ${response.doctor}\n`;
+      if (response.hospital && response.hospital !== 'Not mentioned') summaryText += `Hospital: ${response.hospital}\n`;
+      if (response.patient && response.patient !== 'Not mentioned') summaryText += `Patient: ${response.patient}\n`;
+      
+      if (response.medicines && response.medicines.length > 0) {
+        summaryText += '\nMedicines:\n';
+        response.medicines.forEach((med, i) => {
+          summaryText += `${i + 1}. ${med.name} - ${med.dosage}\n`;
+          summaryText += `   ${med.frequency} | ${med.instructions || ''}\n`;
+        });
+      }
+
+      if (summaryText) {
+        setExtractedText(summaryText);
+      }
+      
       setPrescriptionText(extractedText);
     } catch (err) {
       console.error('Text analysis error:', err);
