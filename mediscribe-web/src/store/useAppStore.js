@@ -12,6 +12,9 @@ export const useAppStore = create(
       appointments: [],
       doctorAppointments: [],
       cart: {},
+      cartCount: 0,
+      cartSubtotal: 0,
+      cartEntries: [],
       cartTotals: { subtotal: 0, deliveryFee: 0, tax: 0, total: 0 },
       cartReady: false,
       cartError: null,
@@ -20,27 +23,27 @@ export const useAppStore = create(
       authLoading: false,
       authError: null,
 
-      get role() {
-        return get().currentUser?.role || 'patient';
+      role: 'patient',
+      isDoctor: false,
+
+      _updateUser: (user) => {
+        set({
+          currentUser: user,
+          role: user?.role || 'patient',
+          isDoctor: user?.role === 'doctor',
+        });
       },
 
-      get isDoctor() {
-        return get().role === 'doctor';
-      },
-
-      get cartCount() {
-        return Object.values(get().cart).reduce((sum, entry) => sum + entry.quantity, 0);
-      },
-
-      get cartSubtotal() {
-        return Object.values(get().cart).reduce(
-          (sum, entry) => sum + entry.product.price * entry.quantity,
+      _updateCartStats: (cart, totals = null) => {
+        const entries = Object.values(cart);
+        const count = entries.reduce((sum, entry) => sum + entry.quantity, 0);
+        const subtotal = entries.reduce(
+          (sum, entry) => sum + (entry.product?.price || 0) * entry.quantity,
           0
         );
-      },
-
-      get cartEntries() {
-        return Object.values(get().cart);
+        const nextState = { cart, cartCount: count, cartSubtotal: subtotal, cartEntries: entries };
+        if (totals) nextState.cartTotals = totals;
+        set(nextState);
       },
 
       login: async (email, password) => {
@@ -51,9 +54,9 @@ export const useAppStore = create(
           localStorage.setItem('mediscribe_user', JSON.stringify(result.user));
           set({
             token: result.token,
-            currentUser: result.user,
             authLoading: false,
           });
+          get()._updateUser(result.user);
           await get().loadAppointments();
           return true;
         } catch (error) {
@@ -73,9 +76,9 @@ export const useAppStore = create(
           localStorage.setItem('mediscribe_user', JSON.stringify(result.user));
           set({
             token: result.token,
-            currentUser: result.user,
             authLoading: false,
           });
+          get()._updateUser(result.user);
           await get().loadDoctorAppointments();
           return true;
         } catch (error) {
@@ -95,9 +98,9 @@ export const useAppStore = create(
           localStorage.setItem('mediscribe_user', JSON.stringify(result.user));
           set({
             token: result.token,
-            currentUser: result.user,
             authLoading: false,
           });
+          get()._updateUser(result.user);
           return true;
         } catch (error) {
           set({
@@ -116,9 +119,9 @@ export const useAppStore = create(
           localStorage.setItem('mediscribe_user', JSON.stringify(result.user));
           set({
             token: result.token,
-            currentUser: result.user,
             authLoading: false,
           });
+          get()._updateUser(result.user);
           return true;
         } catch (error) {
           set({
@@ -135,13 +138,13 @@ export const useAppStore = create(
         localStorage.removeItem('mediscribe-storage');
         set({
           token: null,
-          currentUser: null,
           appointments: [],
           doctorAppointments: [],
-          cart: {},
           bookedLabTests: [],
           authError: null,
         });
+        get()._updateUser(null);
+        get()._updateCartStats({});
       },
 
       updateUserProfile: (updates) => {
@@ -149,9 +152,7 @@ export const useAppStore = create(
         if (!currentUser) return;
         const updatedUser = { ...currentUser, ...updates };
         localStorage.setItem('mediscribe_user', JSON.stringify(updatedUser));
-        set({
-          currentUser: updatedUser,
-        });
+        get()._updateUser(updatedUser);
       },
 
       loadAppointments: async () => {
@@ -226,10 +227,16 @@ export const useAppStore = create(
           return Promise.resolve(false);
         }
         const nextCart = { ...cart, [product.id]: { product: existing?.product || product, quantity } };
-        set({ cart: nextCart, cartError: null });
+        get()._updateCartStats(nextCart);
+        set({ cartError: null });
         if (!get().token || !/^[a-f\d]{24}$/i.test(product.id)) return Promise.resolve(true);
-        return cartService.setQuantity(product.id, quantity).then((savedCart) => { set({ cart: savedCart.entries, cartTotals: savedCart.totals }); return true; }).catch((error) => {
-          set({ cart, cartError: error.response?.data?.message || 'Could not save this item to your cart.' });
+        return cartService.setQuantity(product.id, quantity).then((savedCart) => {
+          get()._updateCartStats(savedCart.entries, savedCart.totals);
+          return true;
+        }).catch((error) => {
+          const message = error.response?.data?.message || (error.response ? `Cart API request failed (${error.response.status}).` : 'Could not reach the pharmacy server. Check the API URL and backend connection.');
+          get()._updateCartStats(cart);
+          set({ cartError: message });
           return false;
         });
       },
@@ -238,8 +245,13 @@ export const useAppStore = create(
         const { cart } = get();
         const newCart = { ...cart };
         delete newCart[productId];
-        set({ cart: newCart });
-        if (get().token && /^[a-f\d]{24}$/i.test(productId)) cartService.remove(productId).then((savedCart) => set({ cart: savedCart.entries, cartTotals: savedCart.totals })).catch((error) => { set({ cartError: error.response?.data?.message || 'Could not remove this item.' }); get().loadCart(); });
+        get()._updateCartStats(newCart);
+        if (get().token && /^[a-f\d]{24}$/i.test(productId)) {
+          cartService.remove(productId).then((savedCart) => get()._updateCartStats(savedCart.entries, savedCart.totals)).catch((error) => {
+            set({ cartError: error.response?.data?.message || 'Could not remove this item.' });
+            get().loadCart();
+          });
+        }
       },
 
       updateQuantity: (productId, quantity) => {
@@ -256,23 +268,31 @@ export const useAppStore = create(
         } else {
           newCart[productId] = { ...entry, quantity };
         }
-        set({ cart: newCart });
+        get()._updateCartStats(newCart);
         if (get().token && /^[a-f\d]{24}$/i.test(productId)) {
           const request = quantity <= 0 ? cartService.remove(productId) : cartService.setQuantity(productId, quantity);
-          request.then((savedCart) => set({ cart: savedCart.entries, cartTotals: savedCart.totals, cartError: null })).catch((error) => { set({ cartError: error.response?.data?.message || 'Could not update your cart.' }); get().loadCart(); });
+          request.then((savedCart) => get()._updateCartStats(savedCart.entries, savedCart.totals)).catch((error) => {
+            set({ cartError: error.response?.data?.message || 'Could not update your cart.' });
+            get().loadCart();
+          });
         }
       },
 
       clearCart: () => {
-        set({ cart: {}, cartTotals: { subtotal: 0, deliveryFee: 0, tax: 0, total: 0 } });
+        get()._updateCartStats({}, { subtotal: 0, deliveryFee: 0, tax: 0, total: 0 });
         if (get().token) cartService.clear().catch((error) => set({ cartError: error.response?.data?.message || 'Cart could not be synced.' }));
       },
 
       loadCart: async () => {
-        if (!get().token) { set({ cart: {}, cartTotals: { subtotal: 0, deliveryFee: 0, tax: 0, total: 0 }, cartReady: true }); return; }
+        if (!get().token) {
+          get()._updateCartStats({}, { subtotal: 0, deliveryFee: 0, tax: 0, total: 0 });
+          set({ cartReady: true });
+          return;
+        }
         try {
           const cart = await cartService.fetchCart();
-          set({ cart: cart.entries, cartTotals: cart.totals, cartReady: true, cartError: null });
+          get()._updateCartStats(cart.entries, cart.totals);
+          set({ cartReady: true, cartError: null });
         } catch (error) {
           set({ cartReady: true, cartError: error.response?.data?.message || 'Could not load your saved cart.' });
         }
@@ -298,6 +318,12 @@ export const useAppStore = create(
         cart: state.cart,
         bookedLabTests: state.bookedLabTests,
       }),
+      onRehydrateStorage: () => (state) => {
+        if (state) {
+          state._updateUser(state.currentUser);
+          state._updateCartStats(state.cart || {});
+        }
+      },
     }
   )
 );
