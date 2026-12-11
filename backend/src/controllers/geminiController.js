@@ -97,7 +97,7 @@ async function analyzePrescriptionFromImage(req, res) {
     const base64 = req.file.buffer.toString("base64");
 
     const ai = await getAI();
-    const model = process.env.GEMINI_MODEL || "gemini-2.0-flash";
+    const model = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 
     const result = await ai.models.generateContent({
       model,
@@ -161,7 +161,7 @@ async function analyzeText(req, res) {
     if (!text) return res.status(400).json({ error: "Missing text to analyze" });
 
     const ai = await getAI();
-    const model = process.env.GEMINI_MODEL || "gemini-2.0-flash";
+    const model = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 
     const result = await ai.models.generateContent({
       model,

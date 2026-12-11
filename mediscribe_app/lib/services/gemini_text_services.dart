@@ -16,7 +16,7 @@ class GeminiService {
 
     // Correct model for the v1 API
     final url = Uri.parse(
-  'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=$apiKey',
+  'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=$apiKey',
 );
 
     final prompt = '''
