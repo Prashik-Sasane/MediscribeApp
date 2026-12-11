@@ -7,11 +7,13 @@ const {
   createRazorpayPharmacyOrder,
   verifyRazorpayPharmacyPayment,
   failRazorpayPharmacyPayment,
+  createStripePharmacyOrder,
 } = require("../controllers/paymentController");
 
 // Authenticated routes (webhook is handled in app.js with raw body parsing)
 router.post("/create-order", requireAuth, createPaymentOrder);
 router.post("/verify", requireAuth, verifyPayment);
+router.post("/stripe/pharmacy/order", requireAuth, createStripePharmacyOrder);
 router.post("/razorpay/order", requireAuth, createRazorpayPharmacyOrder);
 router.post("/razorpay/verify", requireAuth, verifyRazorpayPharmacyPayment);
 router.post("/razorpay/failure", requireAuth, failRazorpayPharmacyPayment);

@@ -208,7 +208,62 @@ async function paymentWebhook(req, res) {
   }
 }
 
-module.exports = { createPaymentOrder, verifyPayment, paymentWebhook };
+async function createStripePharmacyOrder(req, res) {
+  const stripeSecret = process.env.STRIPE_SECRET_KEY;
+  if (!stripeSecret) return res.status(503).json({ success: false, message: "Stripe is not configured." });
+  const { items, address, prescriptionIds = [] } = req.body;
+  if (!Array.isArray(items) || !items.length) return res.status(400).json({ message: "Add at least one product to the cart" });
+  if (!address?.fullName?.trim() || !address?.phone?.trim() || !address?.fullAddress?.trim()) return res.status(400).json({ message: "Name, phone, and delivery address are required" });
+
+  try {
+    const quantities = new Map();
+    for (const item of items) {
+      const id = String(item.productId || "");
+      const quantity = Number(item.quantity);
+      if (!/^[a-f\d]{24}$/i.test(id) || !Number.isInteger(quantity) || quantity < 1) return res.status(400).json({ message: "Invalid product or quantity" });
+      quantities.set(id, (quantities.get(id) || 0) + quantity);
+    }
+    const products = await Medicine.find({ _id: { $in: [...quantities.keys()] } });
+    if (products.length !== quantities.size) return res.status(400).json({ message: "One or more products are no longer available" });
+    for (const product of products) {
+      const quantity = quantities.get(product._id.toString());
+      if (quantity > product.stock) return res.status(409).json({ message: `${product.name} has only ${product.stock} available` });
+    }
+    const prescriptionRequired = products.some((product) => product.requiresPrescription);
+    const uniquePrescriptionIds = [...new Set(prescriptionIds.map(String))];
+    if (prescriptionRequired) {
+      if (!Array.isArray(prescriptionIds)) return res.status(400).json({ message: "Prescription references must be a list" });
+      if (!uniquePrescriptionIds.length) return res.status(400).json({ message: "A valid prescription is required" });
+      const approved = await PrescriptionUpload.countDocuments({ _id: { $in: uniquePrescriptionIds }, patientId: req.userId, status: "approved" });
+      if (approved !== uniquePrescriptionIds.length) return res.status(400).json({ message: "Only approved prescriptions can be used" });
+    }
+    const subtotal = products.reduce((sum, product) => sum + product.price * quantities.get(product._id.toString()), 0);
+    const totals = pharmacyTotals(subtotal);
+    const order = await Order.create({
+      patientId: req.userId, orderType: "pharmacy",
+      items: products.map((product) => ({ productId: product._id.toString(), name: product.name, qty: quantities.get(product._id.toString()), price: product.price })),
+      ...totals, total: totals.total, paymentMethod: "stripe", paymentStatus: "pending", status: "pending",
+      address: { label: "Delivery", fullName: String(address.fullName).trim(), email: String(address.email || "").trim(), phone: String(address.phone).trim(), fullAddress: String(address.fullAddress).trim() },
+      prescriptionIds: uniquePrescriptionIds,
+    });
+
+    const paymentIntent = await stripe.paymentIntents.create({
+      amount: Math.round(totals.total * 100),
+      currency: "inr",
+      metadata: { orderType: "pharmacy", orderId: order._id.toString() },
+    });
+
+    order.stripePaymentIntentId = paymentIntent.id;
+    await order.save();
+
+    return res.status(201).json({ success: true, orderId: order._id.toString(), clientSecret: paymentIntent.client_secret, totals });
+  } catch (error) {
+    console.error("Stripe pharmacy order failed:", error);
+    return res.status(500).json({ success: false, message: "Could not initialize payment." });
+  }
+}
+
+module.exports = { createPaymentOrder, verifyPayment, paymentWebhook, createRazorpayPharmacyOrder, verifyRazorpayPharmacyPayment, failRazorpayPharmacyPayment, createStripePharmacyOrder };
 
 function pharmacyTotals(subtotal) {
   const taxRate = Math.max(0, Number(process.env.PHARMACY_TAX_RATE || 0));
