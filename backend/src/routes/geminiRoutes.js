@@ -2,6 +2,7 @@ const express = require("express");
 const multer = require("multer");
 const {
   analyzePrescriptionFromImage,
+  analyzeText,
   listModels,
 } = require("../controllers/geminiController");
 
@@ -15,6 +16,9 @@ const upload = multer({
 
 // POST /api/gemini/prescription (multipart/form-data, field: image)
 router.post("/prescription", upload.single("image"), analyzePrescriptionFromImage);
+
+// POST /api/gemini/analyze-text
+router.post("/analyze-text", analyzeText);
 
 // GET /api/gemini/models (debug)
 router.get("/models", listModels);

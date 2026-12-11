@@ -76,7 +76,6 @@ async function analyzePrescriptionFromImage(req, res) {
     }
 
     let mimeType = req.file.mimetype || "";
-    // Many clients upload as application/octet-stream; detect actual image MIME.
     if (!mimeType || mimeType === "application/octet-stream") {
       try {
         const ft = await getFileTypeFromBuffer();
@@ -84,9 +83,7 @@ async function analyzePrescriptionFromImage(req, res) {
         if (detected?.mime) {
           mimeType = detected.mime;
         }
-      } catch (_) {
-        // ignore detection errors; we'll fallback below
-      }
+      } catch (_) {}
     }
     if (!mimeType || mimeType === "application/octet-stream") {
       mimeType = "image/jpeg";
@@ -100,9 +97,9 @@ async function analyzePrescriptionFromImage(req, res) {
     const base64 = req.file.buffer.toString("base64");
 
     const ai = await getAI();
-    const model = process.env.GEMINI_MODEL || "gemini-flash-latest";
+    const model = process.env.GEMINI_MODEL || "gemini-2.0-flash";
 
-    const response = await ai.models.generateContent({
+    const result = await ai.models.generateContent({
       model,
       contents: [
         {
@@ -113,20 +110,83 @@ async function analyzePrescriptionFromImage(req, res) {
           ],
         },
       ],
-      config: { temperature: 0.2 },
+      generation_config: {
+        temperature: 0.1,
+        response_mime_type: "application/json",
+      },
     });
 
-    return res.json({ text: response.text || "" });
+    const outputText = result.text || "";
+    try {
+      const parsed = JSON.parse(outputText);
+      return res.json({
+        ...parsed,
+        text: outputText,
+        success: true
+      });
+    } catch (e) {
+      return res.json({
+        text: outputText,
+        error: "Could not parse AI response as JSON",
+        raw: outputText,
+        success: false
+      });
+    }
   } catch (err) {
-    const code = err.statusCode || 500;
-    // Surface upstream error body when available (helps debugging on Flutter).
-    const details =
-      err?.response?.data ||
-      err?.error ||
-      undefined;
+    console.error("Gemini Analysis Error:", err);
+    return res.status(500).json({
+      error: err.message || "Failed to analyze prescription",
+      success: false
+    });
+  }
+}
 
-    const msg = err?.message || "Internal error";
-    return res.status(code).json({ error: msg, details });
+// POST /api/gemini/analyze-text
+async function analyzeText(req, res) {
+  try {
+    requireGeminiKey();
+    const { text } = req.body;
+    if (!text) return res.status(400).json({ error: "Missing text to analyze" });
+
+    const ai = await getAI();
+    const model = process.env.GEMINI_MODEL || "gemini-2.0-flash";
+
+    const result = await ai.models.generateContent({
+      model,
+      contents: [
+        {
+          role: "user",
+          parts: [{ text: `${prescriptionPrompt()}\n\nPRESCRIPTION TEXT TO ANALYZE:\n${text}` }],
+        },
+      ],
+      generation_config: {
+        temperature: 0.1,
+        response_mime_type: "application/json",
+      },
+    });
+
+    const outputText = result.text || "";
+    try {
+      const parsed = JSON.parse(outputText);
+      return res.json({
+        ...parsed,
+        text: outputText,
+        success: true
+      });
+    } catch (e) {
+      return res.json({
+        text: outputText,
+        error: "Could not parse AI response as JSON",
+        raw: outputText,
+        success: false
+      });
+    }
+  } catch (err) {
+    console.error("Gemini Text Analysis Error:", err);
+    return res.status(500).json({
+      error: err.message || "Failed to analyze prescription text",
+      success: false
+    });
   }
 }
 
@@ -143,20 +203,14 @@ async function listModels(_req, res) {
         name: m.name,
         supportedGenerationMethods: m.supportedGenerationMethods,
       });
-      // Keep response bounded; frontend only needs a list, not thousands.
       if (models.length >= 200) break;
     }
 
     return res.json({ models });
   } catch (err) {
-    const code = err.statusCode || 500;
-    const details =
-      err?.response?.data ||
-      err?.error ||
-      undefined;
-    return res.status(code).json({ error: err.message || "Internal error", details });
+    return res.status(500).json({ error: err.message || "Internal error" });
   }
 }
 
-module.exports = { analyzePrescriptionFromImage, listModels };
+module.exports = { analyzePrescriptionFromImage, analyzeText, listModels };
 

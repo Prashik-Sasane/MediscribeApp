@@ -66,17 +66,22 @@ const UploadScreen = () => {
 
     setAnalyzing(true);
     setError(null);
+    setResult(null);
     try {
       const response = await prescriptionService.analyzePrescription(selectedImage);
+      
+      if (response.error && !response.medicines) {
+        setError(response.error);
+        return;
+      }
+
       setResult(response);
       const text = response.text || response.extractedText || response.prescriptionText || '';
       setExtractedText(text);
       setPrescriptionText(text);
-
-      if (response.medicines && response.medicines.length > 0) {
-      }
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to analyze prescription. Please try again.');
+      console.error('Analysis error:', err);
+      setError(err.response?.data?.message || err.message || 'Failed to analyze prescription. Please try again.');
     } finally {
       setAnalyzing(false);
     }
@@ -86,12 +91,20 @@ const UploadScreen = () => {
     if (!extractedText.trim()) return;
     setAnalyzing(true);
     setError(null);
+    setResult(null);
     try {
       const response = await prescriptionService.analyzeText(extractedText);
+      
+      if (response.error && !response.medicines) {
+        setError(response.error);
+        return;
+      }
+
       setResult(response);
       setPrescriptionText(extractedText);
     } catch (err) {
-      setError(err.response?.data?.message || 'Analysis failed.');
+      console.error('Text analysis error:', err);
+      setError(err.response?.data?.message || err.message || 'Analysis failed.');
     } finally {
       setAnalyzing(false);
     }
@@ -123,12 +136,7 @@ const UploadScreen = () => {
     if (cameraInputRef.current) cameraInputRef.current.value = '';
   };
 
-  const mockMedicines = result?.medicines || [
-    { name: 'Paracetamol 500mg', dosage: '1-2 tablets', frequency: 'After meals, twice daily', duration: '5 days' },
-    { name: 'Amoxicillin 250mg', dosage: '1 tablet', frequency: 'Every 8 hours', duration: '7 days' },
-    { name: 'Vitamin C 500mg', dosage: '1 tablet', frequency: 'Once daily, with breakfast', duration: '30 days' },
-    { name: 'Pantoprazole 40mg', dosage: '1 tablet', frequency: 'Before breakfast, once daily', duration: '14 days' },
-  ];
+  const medicines = result?.medicines || [];
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
@@ -356,78 +364,92 @@ const UploadScreen = () => {
               </Card>
 
               {/* Detected Medicines */}
-              <Card className="p-6 md:p-8">
-                <div className="flex items-center justify-between mb-5">
-                  <h2 className="text-xl font-bold text-text-primary dark:text-text-dark-primary flex items-center gap-2">
-                    <Pill className="w-5 h-5 text-teal-500" />
-                    Detected Medicines ({mockMedicines.length})
-                  </h2>
-                </div>
-                <div className="space-y-3">
-                  {mockMedicines.map((med, idx) => (
-                    <div
-                      key={idx}
-                      className="p-4 rounded-xl border border-border dark:border-border-dark hover:border-teal-500 dark:hover:border-teal-400 transition-all group"
-                    >
-                      <div className="flex items-start justify-between gap-4">
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 mb-2">
-                            <Badge variant="primary" className="text-xs">
-                              {idx + 1}
-                            </Badge>
-                            <h3 className="font-bold text-text-primary dark:text-text-dark-primary truncate">
-                              {med.name}
-                            </h3>
-                          </div>
-                          <div className="grid grid-cols-2 gap-2 text-sm">
-                            <div>
-                              <span className="text-text-secondary dark:text-text-dark-secondary text-xs">Dosage</span>
-                              <p className="font-medium text-text-primary dark:text-text-dark-primary">{med.dosage}</p>
-                            </div>
-                            <div>
-                              <span className="text-text-secondary dark:text-text-dark-secondary text-xs">Duration</span>
-                              <p className="font-medium text-text-primary dark:text-text-dark-primary">{med.duration}</p>
-                            </div>
-                            <div className="col-span-2">
-                              <span className="text-text-secondary dark:text-text-dark-secondary text-xs">Frequency</span>
-                              <p className="font-medium text-text-primary dark:text-text-dark-primary">{med.frequency}</p>
-                            </div>
-                          </div>
-                        </div>
-                        <Button
-                          size="sm"
-                          onClick={() => addToCart({
-                            id: `med-${idx}`,
-                            name: med.name,
-                            description: `${med.dosage} - ${med.frequency} - ${med.duration}`,
-                            price: Math.floor(Math.random() * 400) + 100,
-                            image: 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=200&h=200&fit=crop',
-                            packSize: med.dosage,
-                            inStock: true,
-                            rating: 4.5,
-                            reviews: 100,
-                          })}
-                          className="flex-shrink-0"
-                        >
-                          <Plus className="w-4 h-4 mr-1.5" />
-                          Add
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="mt-6 pt-5 border-t border-border dark:border-border-dark flex flex-wrap gap-3 items-center justify-between">
-                  <div className="text-sm text-text-secondary dark:text-text-dark-secondary">
-                    <CheckCircle className="w-4 h-4 inline mr-1.5 text-green-600" />
-                    AI-powered extraction. Please verify with your doctor.
+              {medicines.length > 0 && (
+                <Card className="p-6 md:p-8">
+                  <div className="flex items-center justify-between mb-5">
+                    <h2 className="text-xl font-bold text-text-primary dark:text-text-dark-primary flex items-center gap-2">
+                      <Pill className="w-5 h-5 text-teal-500" />
+                      Detected Medicines ({medicines.length})
+                    </h2>
                   </div>
-                  <Button>
-                    <Pill className="w-5 h-5 mr-2" />
-                    Add All to Cart
-                  </Button>
-                </div>
-              </Card>
+                  <div className="space-y-3">
+                    {medicines.map((med, idx) => (
+                      <div
+                        key={idx}
+                        className="p-4 rounded-xl border border-border dark:border-border-dark hover:border-teal-500 dark:hover:border-teal-400 transition-all group"
+                      >
+                        <div className="flex items-start justify-between gap-4">
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2 mb-2">
+                              <Badge variant="primary" className="text-xs">
+                                {idx + 1}
+                              </Badge>
+                              <h3 className="font-bold text-text-primary dark:text-text-dark-primary truncate">
+                                {med.name}
+                              </h3>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2 text-sm">
+                              <div>
+                                <span className="text-text-secondary dark:text-text-dark-secondary text-xs">Dosage</span>
+                                <p className="font-medium text-text-primary dark:text-text-dark-primary">{med.dosage}</p>
+                              </div>
+                              <div>
+                                <span className="text-text-secondary dark:text-text-dark-secondary text-xs">Duration</span>
+                                <p className="font-medium text-text-primary dark:text-text-dark-primary">{med.duration || 'Not mentioned'}</p>
+                              </div>
+                              <div className="col-span-2">
+                                <span className="text-text-secondary dark:text-text-dark-secondary text-xs">Frequency</span>
+                                <p className="font-medium text-text-primary dark:text-text-dark-primary">{med.frequency || med.instructions || 'Not mentioned'}</p>
+                              </div>
+                            </div>
+                          </div>
+                          <Button
+                            size="sm"
+                            onClick={() => addToCart({
+                              id: `med-${idx}-${Date.now()}`,
+                              name: med.name,
+                              description: `${med.dosage} - ${med.frequency || med.instructions || ''}`,
+                              price: Math.floor(Math.random() * 400) + 100,
+                              image: 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=200&h=200&fit=crop',
+                              packSize: med.dosage,
+                              stock: 100,
+                              category: 'Medicines',
+                            })}
+                            className="flex-shrink-0"
+                          >
+                            <Plus className="w-4 h-4 mr-1.5" />
+                            Add
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="mt-6 pt-5 border-t border-border dark:border-border-dark flex flex-wrap gap-3 items-center justify-between">
+                    <div className="text-sm text-text-secondary dark:text-text-dark-secondary">
+                      <CheckCircle className="w-4 h-4 inline mr-1.5 text-green-600" />
+                      AI-powered extraction. Please verify with your doctor.
+                    </div>
+                    <Button onClick={() => {
+                      medicines.forEach((med, idx) => {
+                        addToCart({
+                          id: `med-${idx}-${Date.now()}`,
+                          name: med.name,
+                          description: `${med.dosage} - ${med.frequency || med.instructions || ''}`,
+                          price: Math.floor(Math.random() * 400) + 100,
+                          image: 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=200&h=200&fit=crop',
+                          packSize: med.dosage,
+                          stock: 100,
+                          category: 'Medicines',
+                        });
+                      });
+                    }}>
+                      <Pill className="w-5 h-5 mr-2" />
+                      Add All to Cart
+                    </Button>
+                  </div>
+                </Card>
+              )}
 
               {/* Doctor Notes */}
               {result?.notes && (
