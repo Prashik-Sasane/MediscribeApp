@@ -70,8 +70,8 @@ const UploadScreen = () => {
     try {
       const response = await prescriptionService.analyzePrescription(selectedImage);
       
-      if (response.error && !response.medicines) {
-        setError(response.error);
+      if (response.success === false || (response.error && !response.medicines?.length)) {
+        setError(response.error || 'The image could not be analyzed as a prescription. Please ensure the image is clear and contains medical details.');
         return;
       }
 
@@ -95,8 +95,8 @@ const UploadScreen = () => {
     try {
       const response = await prescriptionService.analyzeText(extractedText);
       
-      if (response.error && !response.medicines) {
-        setError(response.error);
+      if (response.success === false || (response.error && !response.medicines?.length)) {
+        setError(response.error || 'The text could not be analyzed. Please ensure it contains clear medical details.');
         return;
       }
 

@@ -30,39 +30,39 @@ function requireGeminiKey() {
 
 function prescriptionPrompt() {
   return `
-You are a medical prescription understanding assistant.
+You are a highly skilled medical document analyst specializing in digitizing prescriptions.
 
-STRICT RULES:
-- First, determine if the provided image is a medical prescription.
-- If it is NOT a prescription, return ONLY this JSON:
-  {"error": "The provided image does not appear to be a medical prescription. Please upload a clear photo of a prescription."}
-- If it IS a prescription:
-  - Extract ONLY what is clearly present.
-  - DO NOT invent or guess missing information.
-  - If something is missing, write "Not mentioned".
-  - DO NOT add medical advice.
-  - Output MUST be in VALID JSON format ONLY.
-  - DO NOT wrap the JSON in markdown code blocks like \`\`\`json ... \`\`\`.
+TASK:
+Analyze the provided image and extract medical information into a structured JSON format.
 
-OUTPUT JSON FORMAT FOR VALID PRESCRIPTION (FOLLOW EXACTLY):
+GUIDELINES:
+1. Extract the doctor's name, hospital/clinic details, patient information, and the list of prescribed medicines.
+2. For each medicine, identify the name, dosage (e.g., 500mg), frequency (e.g., twice a day), and any specific instructions (e.g., after food).
+3. If the image is clearly NOT a medical document (e.g., a photo of a landscape, a cat, or a non-medical receipt), set the "error" field with a helpful message.
+4. Do NOT invent information. If a field is missing, use "Not mentioned".
+5. Use "application/json" format.
+
+OUTPUT JSON SCHEMA:
 {
+  "success": true,
   "doctor": "Doctor Name or Not mentioned",
-  "hospital": "Hospital Name or Not mentioned",
-  "license": "License No or Not mentioned",
-  "patient": "Name or Not mentioned",
-  "age": "Age or Not mentioned",
-  "gender": "Gender or Not mentioned",
+  "hospital": "Hospital/Clinic Name or Not mentioned",
+  "patient": "Patient Name or Not mentioned",
   "date": "Date or Not mentioned",
   "medicines": [
     {
       "name": "Medicine name",
-      "dosage": "Dosage",
+      "dosage": "Dosage/Strength",
       "frequency": "Frequency",
-      "instructions": "Instructions"
+      "instructions": "Instructions",
+      "duration": "Duration if mentioned"
     }
   ],
-  "notes": "Notes or Not mentioned"
+  "notes": "Additional notes or Not mentioned",
+  "error": null
 }
+
+If no medical information can be found at all, set "success" to false and provide an error message in the "error" field.
 `.trim();
 }
 
@@ -110,26 +110,38 @@ async function analyzePrescriptionFromImage(req, res) {
           ],
         },
       ],
-      generation_config: {
+      generationConfig: {
         temperature: 0.1,
-        response_mime_type: "application/json",
+        responseMimeType: "application/json",
       },
     });
 
-    const outputText = result.text || "";
+    let outputText = result.text || "";
+    // Clean up possible markdown wrappers if the model ignored instructions
+    outputText = outputText.replace(/```json\n?/, "").replace(/\n?```/, "").trim();
+
     try {
       const parsed = JSON.parse(outputText);
+      
+      if (parsed.error && !parsed.medicines) {
+        return res.json({
+          success: false,
+          error: parsed.error,
+          text: outputText
+        });
+      }
+
       return res.json({
         ...parsed,
-        text: outputText,
-        success: true
+        success: true,
+        text: outputText
       });
     } catch (e) {
+      console.error("Failed to parse Gemini JSON:", outputText);
       return res.json({
-        text: outputText,
-        error: "Could not parse AI response as JSON",
-        raw: outputText,
-        success: false
+        success: false,
+        error: "The analysis produced an invalid result format. Please try again with a clearer image.",
+        raw: outputText
       });
     }
   } catch (err) {
@@ -159,26 +171,28 @@ async function analyzeText(req, res) {
           parts: [{ text: `${prescriptionPrompt()}\n\nPRESCRIPTION TEXT TO ANALYZE:\n${text}` }],
         },
       ],
-      generation_config: {
+      generationConfig: {
         temperature: 0.1,
-        response_mime_type: "application/json",
+        responseMimeType: "application/json",
       },
     });
 
-    const outputText = result.text || "";
+    let outputText = result.text || "";
+    outputText = outputText.replace(/```json\n?/, "").replace(/\n?```/, "").trim();
+
     try {
       const parsed = JSON.parse(outputText);
       return res.json({
         ...parsed,
-        text: outputText,
-        success: true
+        success: true,
+        text: outputText
       });
     } catch (e) {
+      console.error("Failed to parse Gemini Text JSON:", outputText);
       return res.json({
-        text: outputText,
-        error: "Could not parse AI response as JSON",
-        raw: outputText,
-        success: false
+        success: false,
+        error: "Text analysis failed to produce structured data.",
+        raw: outputText
       });
     }
   } catch (err) {
